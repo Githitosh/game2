@@ -333,7 +333,7 @@ function drawTurtle(c, x, y, s, a, ph, headK) {
 
 /* ---------- ゲームの状態 ---------- */
 let seed = 1, maze = null, shortest = [], thin = [], state = 'ready';
-let page = 0, camFrom = 0, camT0 = -1e9, regrabT = -1e9;
+let page = 0, camFrom = 0, camT0 = -1e9, regrabT = -1e9, pass = null;
 const CAM_MS = 380;
 let tx = 0, ty = 0, ang = -Math.PI / 2, aim = -Math.PI / 2, walk = 0;
 let pid = null, dragging = false, finger = null, hintT = -1e9, vibNoted = false;
@@ -354,7 +354,7 @@ function newGame(s) {
     while (k < 50 && (Math.hypot(x - maze.sx - 0.5, y - maze.sy - 0.5) < 3.5 || Math.hypot(x - maze.gx - 0.5, y - maze.gy - 0.5) < 3.5));
     thin.push([x, y]);
   }
-  page = 0; camFrom = 0; camT0 = -1e9; regrabT = -1e9;
+  page = 0; camFrom = 0; camT0 = -1e9; regrabT = -1e9; pass = null;
   tx = maze.sx + 0.5; ty = maze.sy + 0.5;
   aim = ang = Math.atan2(maze.gy - maze.sy, maze.gx - maze.sx);
   bumps = 0; steps = 0; lcx = maze.sx; lcy = maze.sy; trail = [[tx, ty]]; trailAcc = 0;
@@ -428,7 +428,16 @@ function contact(press, now) {
 }
 function update(now, dt) {
   if (state !== 'play') return;
-  if (dragging && finger) {
+  if (pass) {
+    // 出口をくぐるあいだは、カメが自分で歩いてとなりのページへ入る
+    const k = clamp((now - pass.t0) / CAM_MS, 0, 1), e = 1 - (1 - k) ** 2;
+    const nx = pass.x0 + (pass.x1 - pass.x0) * e, ny = pass.y0 + (pass.y1 - pass.y0) * e;
+    const px = tx, py = ty;
+    moveTurtle(nx - tx, ny - ty);
+    walk += Math.hypot(tx - px, ty - py) * 9; trail.push([tx, ty]);
+    aim = pass.x1 > pass.x0 ? 0 : Math.PI;
+    if (k >= 1) { pass = null; regrabT = now; }
+  } else if (dragging && finger) {
     const dx = finger.x - tx, dy = finger.y - ty, d = Math.hypot(dx, dy);
     if (d > 0.01) {
       const m = Math.min(d, SPEED * dt), px = tx, py = ty;
@@ -445,14 +454,20 @@ function update(now, dt) {
   ang += da * Math.min(1, dt * 14);
   const cx = Math.floor(tx), cy = Math.floor(ty);
   if (cx !== lcx || cy !== lcy) { steps++; lcx = cx; lcy = cy; }
-  // ページのさかいめをこえたら、となりのページへ（行ったり来たりしないよう少しゆとり）
-  const edgeX = (page + 1) * PW, backX = page * PW;
-  const np = tx > edgeX + 0.35 && page < PAGES - 1 ? page + 1 : tx < backX - 0.35 && page > 0 ? page - 1 : page;
-  if (np !== page) {
-    camFrom = camNow(now); page = np; camT0 = now; regrabT = now;
-    pid = null; dragging = false; finger = null;
-    banner(`${page + 1}ページ目`, 700);
-    tone(420, 0.18, 'sine', 0.12, 760);
+  // ページの端の出口まで来たら、自動でとなりのページへ（カメが出口をくぐり、画面がスライド）
+  if (!pass) {
+    const row = Math.floor(ty), door = x => row >= 0 && row < MH && !maze.vw[row * (MW + 1) + x];
+    const fwd = (page + 1) * PW, back = page * PW;
+    let np = page, x1 = 0;
+    if (page < PAGES - 1 && tx > fwd - 0.2 && door(fwd)) { np = page + 1; x1 = fwd + 0.5; }
+    else if (page > 0 && tx < back + 0.2 && door(back)) { np = page - 1; x1 = back - 0.5; }
+    if (np !== page) {
+      pass = { t0: now, x0: tx, y0: ty, x1, y1: row + 0.5 };
+      camFrom = camNow(now); page = np; camT0 = now;
+      pid = null; dragging = false; finger = null;
+      banner(`${page + 1}ページ目`, 800);
+      tone(420, 0.18, 'sine', 0.12, 760); vib(15);
+    }
   }
   $('hTime').textContent = fmt(now - tStart);
   if (cx === maze.gx && cy === maze.gy) { trail.push([tx, ty]); finish(now); }
@@ -573,7 +588,7 @@ function draw(now) {
       ctx.setLineDash([]); ctx.beginPath(); ctx.arc(fx, fy, 10, 0, TAU); ctx.stroke(); ctx.restore();
     }
   }
-  if (state === 'ready' || (state === 'play' && !dragging && now - regrabT < 2500)) {
+  if (state === 'ready' || (state === 'play' && !dragging && !pass && now - regrabT < 2500)) {
     const k = reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
     ctx.strokeStyle = `rgba(255,122,89,${0.45 + 0.45 * k})`; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(x, y, cell * (0.44 + 0.07 * k), 0, TAU); ctx.stroke();
@@ -604,7 +619,7 @@ function renderSnd() { $('bSnd').setAttribute('aria-pressed', sound); }
 const toBoard = e => ({ x: (e.clientX - ox) / cell, y: (e.clientY - oy) / cell });
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (pid !== null || state === 'result') return;
+  if (pid !== null || state === 'result' || pass) return;
   const p = toBoard(e), now = performance.now();
   if (Math.hypot(p.x - tx, p.y - ty) > Math.max(1.25, 46 / cell)) { hintT = now; toast('カメに指をおいてから、なぞってね'); return; }
   pid = e.pointerId; dragging = true; finger = p;
