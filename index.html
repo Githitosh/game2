@@ -303,18 +303,20 @@ function build() {
 
 /* ---------- カメの絵 ---------- */
 function flipper(c, x, y, rx, ry, rot) { c.save(); c.translate(x, y); c.rotate(rot); c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, TAU); c.fill(); c.restore(); }
-function drawTurtle(c, x, y, s, a, ph, headK) {
-  c.save(); c.translate(x, y); c.rotate(a + Math.PI / 2);
-  const sw = Math.sin(ph) * 0.4;
+// tuck: 0 = ふつう, 1 = 頭と手足をこうらにひっこめた状態 / wob: ぶつかったときのゆれ
+function drawTurtle(c, x, y, s, a, ph, tuck = 0, wob = 0) {
+  c.save(); c.translate(x, y); c.rotate(a + Math.PI / 2 + wob);
+  const sw = Math.sin(ph) * 0.4 * (1 - tuck);
+  const pk = 1 - 0.5 * tuck, sk = 1 - 0.55 * tuck;   // 手足の位置・大きさを、こうらの内側へ
   c.fillStyle = '#7dbb8a';
-  flipper(c, -0.29 * s, -0.15 * s, 0.075 * s, 0.2 * s, -1.0 + sw);
-  flipper(c, 0.29 * s, -0.15 * s, 0.075 * s, 0.2 * s, 1.0 + sw);
-  flipper(c, -0.21 * s, 0.25 * s, 0.06 * s, 0.12 * s, -2.3 - sw);
-  flipper(c, 0.21 * s, 0.25 * s, 0.06 * s, 0.12 * s, 2.3 - sw);
-  c.beginPath(); c.moveTo(-0.05 * s, 0.34 * s); c.lineTo(0, 0.47 * s); c.lineTo(0.05 * s, 0.34 * s); c.fill();
-  const hy = -(0.3 + 0.16 * headK) * s;
+  flipper(c, -0.29 * s * pk, -0.15 * s * pk, 0.075 * s * sk, 0.2 * s * sk, -1.0 + sw);
+  flipper(c, 0.29 * s * pk, -0.15 * s * pk, 0.075 * s * sk, 0.2 * s * sk, 1.0 + sw);
+  flipper(c, -0.21 * s * pk, 0.25 * s * pk, 0.06 * s * sk, 0.12 * s * sk, -2.3 - sw);
+  flipper(c, 0.21 * s * pk, 0.25 * s * pk, 0.06 * s * sk, 0.12 * s * sk, 2.3 - sw);
+  c.beginPath(); c.moveTo(-0.05 * s, 0.32 * s); c.lineTo(0, (0.47 - 0.16 * tuck) * s); c.lineTo(0.05 * s, 0.32 * s); c.fill();
+  const hy = -(0.46 - 0.26 * tuck) * s, hs = 1 - 0.3 * tuck;
   c.fillStyle = '#93cc9c';
-  c.beginPath(); c.ellipse(0, hy, 0.13 * s, 0.15 * s, 0, 0, TAU); c.fill();
+  c.beginPath(); c.ellipse(0, hy, 0.13 * s * hs, 0.15 * s * hs, 0, 0, TAU); c.fill();
   c.fillStyle = '#10231a';
   c.beginPath(); c.arc(-0.06 * s, hy - 0.05 * s, 0.026 * s, 0, TAU); c.arc(0.06 * s, hy - 0.05 * s, 0.026 * s, 0, TAU); c.fill();
   const g = c.createRadialGradient(-0.06 * s, -0.08 * s, 0.02 * s, 0, 0, 0.4 * s);
@@ -600,7 +602,11 @@ function draw(now) {
   }
   ctx.fillStyle = 'rgba(0,0,0,.16)';
   ctx.beginPath(); ctx.ellipse(x + cell * 0.04, y + cell * 0.07, cell * 0.24, cell * 0.2, 0, 0, TAU); ctx.fill();
-  drawTurtle(ctx, x, y, cell * 0.62, ang, walk, clamp((now - lastBump) / 380, 0, 1));
+  // 壁にぶつかったら：すばやく頭と手足をひっこめ、少しゆれてから、ゆっくり出す（動きは止めない）
+  const bt = now - lastBump;
+  const tuck = bt < 70 ? bt / 70 : bt < 320 ? 1 : bt < 600 ? 1 - ((bt - 320) / 280) ** 2 : 0;
+  const wob = !reduceMotion && bt < 260 ? Math.sin(bt / 22) * 0.12 * (1 - bt / 260) : 0;
+  drawTurtle(ctx, x, y, cell * 0.62, ang, walk, tuck, wob);
 }
 
 /* ---------- 表示のこまごま ---------- */
