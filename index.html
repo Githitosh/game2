@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e6f86">
-<title>てさぐり迷路</title>
-<meta name="claude:search" content="雲におおわれた2ページ続きの迷路を、指でなぞってカメの子を海のゴールまで運ぶ手さぐりゲーム。道はほとんど見えず、雲のうすいところだけうっすら見える。壁にぶつかるとスマホが振動し、ページの端の出口からとなりのページへ進む。ルートは何通りもあり、ゴールまでのタイムを競う。">
+<title>Turtle Maze</title>
+<meta name="claude:search" content="A maze you play by feel: trace a baby turtle with your finger through a two-page maze hidden under clouds to reach the sea. Only a couple of thin spots let the walls show faintly, and the phone vibrates when the turtle bumps a wall. Several routes lead to the goal; race for the best time.">
 <style>
 :root{color-scheme:light;--panel:rgba(6,50,64,.93);--line:rgba(255,255,255,.22);--ink:#fff;--mute:#cfe3e6;--coral:#ff7a59;--sea:#8ff0e4}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:#0e6f86;color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN","Hiragino Kaku Gothic ProN","Yu Gothic","YuGothic","Noto Sans JP","Meiryo",system-ui,sans-serif;overscroll-behavior:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#0e6f86;color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overscroll-behavior:none}
 body{position:fixed;inset:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 [hidden]{display:none!important}
@@ -37,20 +37,18 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
 #rFacts{margin:6px 0 12px;font-size:14px;color:var(--mute)}
 #rFacts b{color:var(--ink)}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
-#toast{position:fixed;left:50%;bottom:14%;z-index:8;transform:translate(-50%,10px);background:rgba(5,44,56,.95);border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center}
-#toast.show{opacity:1;transform:translate(-50%,0)}
 #sb{position:fixed;bottom:0;height:env(safe-area-inset-bottom);width:0;pointer-events:none}
-@media (prefers-reduced-motion:reduce){#banner,#toast{transition:none}}
+@media (prefers-reduced-motion:reduce){#banner{transition:none}}
 </style>
 </head>
 <body>
-<canvas id="cv" aria-label="雲におおわれた迷路"></canvas>
+<canvas id="cv" aria-label="Maze"></canvas>
 
 <div id="hud">
-  <div class="st"><span>タイム</span><b id="hTime">0:00.00</b></div>
-  <div class="st bump"><span>ゴツン</span><b id="hBump">0</b></div>
-  <div class="st best"><span>ベスト</span><b id="hBest">—</b></div>
-  <button id="bSnd" aria-pressed="true" aria-label="音">音</button>
+  <div class="st"><span>Time</span><b id="hTime">0:00.00</b></div>
+  <div class="st bump"><span>Bumps</span><b id="hBump">0</b></div>
+  <div class="st best"><span>Best</span><b id="hBest">—</b></div>
+  <button id="bSnd" aria-pressed="true">Sound</button>
 </div>
 
 <div id="banner"></div>
@@ -59,14 +57,13 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
   <div class="rtop"><div id="rTime">0:00.00</div><span id="rRec"></span></div>
   <p id="rFacts"></p>
   <div class="grid2">
-    <button id="rAgain" class="pri">もう一回</button>
-    <button id="rNext">つぎの迷路</button>
+    <button id="rAgain" class="pri">Retry</button>
+    <button id="rNext">Next</button>
   </div>
 </section>
 
-<div id="toast" role="status" aria-live="polite"></div>
 <div id="sb"></div>
-<noscript><p style="position:fixed;top:40%;width:100%;text-align:center">このゲームは JavaScript を使います。</p></noscript>
+<noscript><p style="position:fixed;top:40%;width:100%;text-align:center">JavaScript required.</p></noscript>
 
 <script>
 {
@@ -338,7 +335,7 @@ let seed = 1, maze = null, shortest = [], thin = [], state = 'ready';
 let page = 0, camFrom = 0, camT0 = -1e9, regrabT = -1e9, pass = null;
 const CAM_MS = 380;
 let tx = 0, ty = 0, ang = -Math.PI / 2, aim = -Math.PI / 2, walk = 0;
-let pid = null, dragging = false, finger = null, hintT = -1e9, vibNoted = false;
+let pid = null, dragging = false, finger = null, hintT = -1e9;
 let tStart = 0, tEnd = 0, bumps = 0, steps = 0, lcx = 0, lcy = 0;
 let lastContact = -1e9, lastPulse = -1e9, lastBump = -1e9, trail = [], trailAcc = 0;
 const bestOf = () => (store.get('tsm-best2', {}) || {})[seed];
@@ -366,7 +363,7 @@ function newGame(s) {
   $('result').hidden = true;
   $('hTime').textContent = fmt(0); $('hBump').textContent = '0';
   const b = bestOf(); $('hBest').textContent = b ? fmt(b) : '—';
-  banner('カメをなぞって海へ<small>海はとなりのページにあります<br>壁にぶつかるとブルッとふるえます</small>');
+  banner('Start');
   layout();
 }
 function finish(now) {
@@ -378,10 +375,10 @@ function finish(now) {
   $('hTime').textContent = fmt(time);
   $('hBest').textContent = fmt(rec ? time : prev);
   vib([60, 40, 60, 40, 160]); fanfare();
-  banner('ゴール！', 1300, 'goal');
+  banner('Goal!', 1300, 'goal');
   $('rTime').textContent = fmt(time);
-  $('rRec').textContent = rec ? (prev ? 'この迷路の新記録！' : 'この迷路の最初の記録') : `ベスト ${fmt(prev)}`;
-  $('rFacts').innerHTML = `ゴツン <b>${bumps}</b>回・歩いたマス <b>${steps}</b>（最短 <b>${shortest.length - 1}</b>）<br>青い点線が最短ルート、オレンジがあなたの道。「もう一回」は同じ迷路なので、つぎの人とタイムを競えます。`;
+  $('rRec').textContent = rec ? 'Best!' : `Best ${fmt(prev)}`;
+  $('rFacts').innerHTML = `Bumps <b>${bumps}</b>　Steps <b>${steps}</b>　Shortest <b>${shortest.length - 1}</b>`;
   $('result').hidden = false;
   layout();
 }
@@ -467,7 +464,7 @@ function update(now, dt) {
       pass = { t0: now, x0: tx, y0: ty, x1, y1: row + 0.5 };
       camFrom = camNow(now); page = np; camT0 = now;
       pid = null; dragging = false; finger = null;
-      banner(`${page + 1}ページ目`, 800);
+      banner(`Page ${page + 1}`, 800);
       tone(420, 0.18, 'sine', 0.12, 760); vib(15);
     }
   }
@@ -494,9 +491,9 @@ function drawPager() {
     ctx.fillStyle = pg === page ? '#ffffff' : 'rgba(255,255,255,.35)';
     ctx.beginPath(); ctx.arc(W / 2 + (pg - (PAGES - 1) / 2) * 20, y, 5, 0, TAU); ctx.fill();
   }
-  ctx.font = '14px "Hiragino Maru Gothic ProN","Yu Gothic",sans-serif'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,.85)';
-  if (page < PAGES - 1) { ctx.textAlign = 'right'; ctx.fillText('となりのページへ →', baseOx + PW * cell, y); }
-  if (page > 0) { ctx.textAlign = 'left'; ctx.fillText('← もどる', baseOx, y); }
+  ctx.font = '700 18px system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,.85)';
+  if (page < PAGES - 1) { ctx.textAlign = 'right'; ctx.fillText('→', baseOx + PW * cell, y); }
+  if (page > 0) { ctx.textAlign = 'left'; ctx.fillText('←', baseOx, y); }
   ctx.restore();
 }
 function drawLine(pts, color, width, dash) {
@@ -543,10 +540,10 @@ function drawGoal(now) {
   }
   ctx.restore();
   if (cell >= 36) {
-    ctx.font = `700 ${Math.round(cell * 0.26)}px "Hiragino Maru Gothic ProN","Yu Gothic",sans-serif`;
+    ctx.font = `700 ${Math.round(cell * 0.22)}px system-ui,sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,60,66,.85)'; ctx.strokeText('海', x + cell / 2, y + cell * 0.36);
-    ctx.fillStyle = '#ffffff'; ctx.fillText('海', x + cell / 2, y + cell * 0.36);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,60,66,.85)'; ctx.strokeText('Goal', x + cell / 2, y + cell * 0.36);
+    ctx.fillStyle = '#ffffff'; ctx.fillText('Goal', x + cell / 2, y + cell * 0.36);
   }
 }
 function drawClouds(now, alpha) {
@@ -617,8 +614,6 @@ function banner(html, ms = 0, cls = '') {
   b.innerHTML = `<span class="pill">${html}</span>`; b.className = 'show ' + cls;
   if (ms) bannerTimer = setTimeout(() => { b.className = ''; }, ms);
 }
-let toastTimer = 0;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
 function renderSnd() { $('bSnd').setAttribute('aria-pressed', sound); }
 
 /* ---------- タッチ ---------- */
@@ -627,13 +622,12 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (pid !== null || state === 'result' || pass) return;
   const p = toBoard(e), now = performance.now();
-  if (Math.hypot(p.x - tx, p.y - ty) > Math.max(1.25, 46 / cell)) { hintT = now; toast('カメに指をおいてから、なぞってね'); return; }
+  if (Math.hypot(p.x - tx, p.y - ty) > Math.max(1.25, 46 / cell)) { hintT = now; return; }
   pid = e.pointerId; dragging = true; finger = p;
   try { cv.setPointerCapture(pid); } catch (_) {}
   audio();
   if (state === 'ready') {
     state = 'play'; tStart = now; banner('');
-    if (!canVib && !vibNoted) { vibNoted = true; toast('この端末はふるえないので、音とゆれで知らせます'); }
   }
 });
 cv.addEventListener('pointermove', e => { if (e.pointerId === pid) finger = toBoard(e); });
