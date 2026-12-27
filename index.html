@@ -25,6 +25,7 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
 #hud .st span{font-size:13px;color:var(--mute)}
 #hud .st b{font-size:22px;font-variant-numeric:tabular-nums}
 #hud .bump b{color:var(--coral)}
+#hud .st b small{font-size:13px;font-weight:400;color:var(--mute)}
 #hud .time.low b{color:var(--coral)}
 #hud button{font-size:14px;padding:8px 10px}
 #bRestart{margin-left:auto}
@@ -80,6 +81,8 @@ const TAU = Math.PI * 2;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const PW = 8, MH = 11;    // 1ページの大きさ（マス）
 let PAGES = 2, MW = PW * PAGES; // ページ数（レベル＋1）と迷路全体の横マス数
+const MAX_LV = 10;       // レベル10（11ページ）まで
+const MAX_LIMIT = 90000; // 制限時間は長くても90秒
 const SPEED = 7;         // マス/秒
 const TR = 0.26;         // カメの当たり半径（マス）
 const WT = 0.07;         // 壁の半分の厚さ（マス）
@@ -373,15 +376,15 @@ const bestLv = () => +store.get('tsm-bestlv', 0) || 0;
 
 // lv: レベル（ページ数＝レベル＋1）。s を省くと、毎回ちがう迷路になる
 function newGame(lv, s) {
-  level = lv;
+  level = clamp(Math.round(lv) || 1, 1, MAX_LV);
   let ns = s;
   while (!ns || (!s && ns === seed)) ns = 1 + Math.floor(Math.random() * 999999);
   seed = ns;
   PAGES = level + 1; MW = PW * PAGES;
   maze = generate(seed);
   shortest = shortestPath(maze);
-  // 制限時間：最短ルートの長さから決める（5秒きざみ）
-  limitMs = Math.ceil((10 + (shortest.length - 1) * 1.4) / 5) * 5000;
+  // 制限時間：最短ルートの長さから決める（5秒きざみ、90秒まで）
+  limitMs = Math.min(MAX_LIMIT, Math.ceil((10 + (shortest.length - 1) * 1.4) / 5) * 5000);
   // うすい雲の場所：各ページに1つ（スタートとゴールからはなす）
   const R = rng(seed * 13 + 5);
   thin = [];
@@ -399,10 +402,10 @@ function newGame(lv, s) {
   pid = null; dragging = false; finger = null;
   state = 'ready';
   $('result').hidden = true;
-  $('hLv').textContent = level;
+  $('hLv').innerHTML = `${level}<small>/${MAX_LV}</small>`;
   $('hTime').textContent = fmtLeft(limitMs); $('sTime').classList.remove('low');
   $('hBump').textContent = '0';
-  banner(`Start<small>Level ${level}</small>`);
+  banner(`Start<small>Level ${level} / ${MAX_LV}</small>`);
   layout();
 }
 function endRound(now) {
@@ -416,10 +419,11 @@ function finish(now) {
   if (rec) store.set('tsm-bestlv', level);
   $('hTime').textContent = fmtLeft(limitMs - time);
   vib([60, 40, 60, 40, 160]); fanfare();
-  banner('Goal!', 1300, 'goal');
+  const all = level >= MAX_LV;
+  banner(all ? 'All clear!' : 'Goal!', all ? 2200 : 1300, 'goal');
   $('rTime').textContent = fmt(time);
-  $('rRec').textContent = `Level ${level}` + (rec ? ' · Best!' : '');
-  $('rA').textContent = 'Next'; $('rB').hidden = true; $('rBtns').classList.add('one');
+  $('rRec').textContent = all ? 'All clear!' : `Level ${level}` + (rec ? ' · Best!' : '');
+  $('rA').textContent = all ? 'Level 1' : 'Next'; $('rB').hidden = true; $('rBtns').classList.add('one');
   $('result').hidden = false;
   layout();
 }
@@ -704,7 +708,8 @@ cv.addEventListener('pointerup', release);
 cv.addEventListener('pointercancel', release);
 cv.addEventListener('contextmenu', e => e.preventDefault());
 $('bSnd').onclick = () => { sound = !sound; store.set('tsm-sound', sound); renderSnd(); if (sound) thud(); };
-$('rA').onclick = () => newGame(cleared ? level + 1 : level); // クリア → つぎのレベル（1ページふえる）／時間切れ → 同じレベルを新しい迷路で
+// クリア → つぎのレベル（1ページふえる。レベル10のあとはレベル1へ）／時間切れ → 同じレベルを新しい迷路で
+$('rA').onclick = () => newGame(cleared ? (level >= MAX_LV ? 1 : level + 1) : level);
 $('rB').onclick = () => newGame(1);
 $('bRestart').onclick = () => newGame(level);                 // 同じレベルを、新しい迷路で
 
