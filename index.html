@@ -20,14 +20,16 @@ button{font:inherit;color:inherit;border:1px solid var(--line);background:rgba(2
 button:active{transform:translateY(1px)}
 button.pri{background:var(--coral);color:#2a120a;border-color:transparent;font-weight:700}
 button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
-#hud{position:fixed;top:0;left:0;right:0;z-index:4;display:flex;align-items:center;gap:16px;padding:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left));background:linear-gradient(rgba(5,44,56,.95),rgba(5,44,56,.75))}
+#hud{position:fixed;top:0;left:0;right:0;z-index:4;display:flex;align-items:center;gap:14px;padding:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left));background:linear-gradient(rgba(5,44,56,.95),rgba(5,44,56,.75))}
 #hud .st{display:flex;flex-direction:column;line-height:1.1}
 #hud .st span{font-size:13px;color:var(--mute)}
 #hud .st b{font-size:22px;font-variant-numeric:tabular-nums}
 #hud .bump b{color:var(--coral)}
 #hud .best b{color:var(--sea)}
-#hud button{margin-left:auto;min-width:56px;font-size:14px}
+#hud button{font-size:14px;padding:8px 10px}
+#bRestart{margin-left:auto}
 #hud button[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+@media (max-width:400px){#hud{gap:8px}#hud .st b{font-size:18px}#hud button{font-size:13px;padding:6px 8px}}
 #banner{position:fixed;left:0;right:0;top:36%;z-index:5;text-align:center;pointer-events:none;padding:0 16px;opacity:0;transform:scale(.94);transition:opacity .25s,transform .25s}
 #banner.show{opacity:1;transform:none}
 #banner .pill{display:inline-block;background:rgba(5,44,56,.85);border:1px solid var(--line);border-radius:22px;padding:12px 26px 14px;font-weight:800;font-size:clamp(26px,8vw,44px);line-height:1.15;box-shadow:0 8px 30px rgba(0,0,0,.25)}
@@ -51,6 +53,7 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
   <div class="st"><span>Time</span><b id="hTime">0:00.00</b></div>
   <div class="st bump"><span>Bumps</span><b id="hBump">0</b></div>
   <div class="st best"><span>Best</span><b id="hBest">—</b></div>
+  <button id="bRestart">Restart</button>
   <button id="bSnd" aria-pressed="true">Sound</button>
 </div>
 
@@ -640,6 +643,7 @@ cv.addEventListener('pointercancel', release);
 cv.addEventListener('contextmenu', e => e.preventDefault());
 $('bSnd').onclick = () => { sound = !sound; store.set('tsm-sound', sound); renderSnd(); if (sound) thud(); };
 $('rAgain').onclick = () => newGame(seed);
+$('bRestart').onclick = () => newGame(seed);
 $('rNext').onclick = () => newGame(1 + Math.floor(Math.random() * 99999));
 
 /* ---------- 起動 ---------- */
