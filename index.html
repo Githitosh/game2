@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e6f86">
 <title>Sea Turtle</title>
-<meta name="claude:search" content="A maze you play by feel: trace a baby turtle with your finger through a two-page maze hidden under clouds to reach the sea. Only a couple of thin spots let the walls show faintly, and the phone vibrates when the turtle bumps a wall. Several routes lead to the goal; race for the best time.">
+<meta name="claude:search" content="A maze you play by feel: trace a baby turtle with your finger through a maze hidden under clouds to reach the sea before time runs out. The phone vibrates when the turtle bumps a wall, and the turtle pulls into its shell. Every play is a new maze; each level you clear adds one more page.">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -25,7 +25,7 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
 #hud .st span{font-size:13px;color:var(--mute)}
 #hud .st b{font-size:22px;font-variant-numeric:tabular-nums}
 #hud .bump b{color:var(--coral)}
-#hud .best b{color:var(--sea)}
+#hud .time.low b{color:var(--coral)}
 #hud button{font-size:14px;padding:8px 10px}
 #bRestart{margin-left:auto}
 #hud button[aria-pressed=false]{opacity:.55;text-decoration:line-through}
@@ -42,6 +42,7 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
 #rFacts{margin:6px 0 12px;font-size:14px;color:var(--mute)}
 #rFacts b{color:var(--ink)}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.grid2.one{grid-template-columns:minmax(0,1fr)}
 #sb{position:fixed;bottom:0;height:env(safe-area-inset-bottom);width:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){#banner{transition:none}}
 </style>
@@ -50,9 +51,9 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
 <canvas id="cv" aria-label="Maze"></canvas>
 
 <div id="hud">
-  <div class="st"><span>Time</span><b id="hTime">0:00.00</b></div>
+  <div class="st"><span>Level</span><b id="hLv">1</b></div>
+  <div class="st time" id="sTime"><span>Time</span><b id="hTime">0:00.0</b></div>
   <div class="st bump"><span>Bumps</span><b id="hBump">0</b></div>
-  <div class="st best"><span>Best</span><b id="hBest">—</b></div>
   <button id="bRestart">Restart</button>
   <button id="bSnd" aria-pressed="true">Sound</button>
 </div>
@@ -62,9 +63,9 @@ button:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
 <section id="result" hidden>
   <div class="rtop"><div id="rTime">0:00.00</div><span id="rRec"></span></div>
   <p id="rFacts"></p>
-  <div class="grid2">
-    <button id="rAgain" class="pri">Retry</button>
-    <button id="rNext">Next</button>
+  <div class="grid2" id="rBtns">
+    <button id="rA" class="pri">Next</button>
+    <button id="rB">Level 1</button>
   </div>
 </section>
 
@@ -77,8 +78,8 @@ const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
 const TAU = Math.PI * 2;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
-const PW = 8, PAGES = 2; // 1ページの横マス数とページ数
-const MW = PW * PAGES, MH = 11; // 迷路全体の大きさ（マス）
+const PW = 8, MH = 11;    // 1ページの大きさ（マス）
+let PAGES = 2, MW = PW * PAGES; // ページ数（レベル＋1）と迷路全体の横マス数
 const SPEED = 7;         // マス/秒
 const TR = 0.26;         // カメの当たり半径（マス）
 const WT = 0.07;         // 壁の半分の厚さ（マス）
@@ -90,6 +91,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmtLeft = ms => { const t = Math.max(0, ms), s = Math.floor(t / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.${Math.floor(t / 100) % 10}`; };
 const fmt = ms => { const t = Math.max(0, ms); const m = Math.floor(t / 60000), s = Math.floor(t / 1000) % 60, c = Math.floor(t / 10) % 100; return `${m}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
 
 /* ---------- 迷路 ---------- */
@@ -190,7 +192,8 @@ function generate(seed) {
   const want = Math.round(w * h * 0.07);
   let i = 0, removed = 0, extra = 0;
   while (i < cand.length && removed < want) if (tryRemove(cand[i++])) removed++;
-  while (altRatio(m) < 0.5 && i < cand.length && extra < want) if (tryRemove(cand[i++])) extra++;
+  const batch = Math.max(1, Math.round(want / 12)); // 長い迷路では何本かまとめて抜いてから確かめる
+  while (altRatio(m) < 0.5 && i < cand.length && extra < want) { let k = 0; while (k < batch && i < cand.length) if (tryRemove(cand[i++])) { k++; extra++; } }
   return m;
 }
 
@@ -216,10 +219,10 @@ const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? 
 function vib(p) { if (canVib) { try { navigator.vibrate(p); } catch (e) {} } }
 
 /* ---------- 画面とレイヤー ---------- */
-let W = 0, HH = 0, dpr = 1, cell = 20, ox = 0, baseOx = 0, oy = 0, mg = 0, ld = 1, lw = 0, lh = 0;
-let layer = null, cloudBase = null, cloudDrift = null, cloudC = null, dirty = true;
+let W = 0, HH = 0, dpr = 1, cell = 20, ox = 0, baseOx = 0, oy = 0, mg = 0, ld = 1;
+let pageCache = new Map(), compC = null, dirty = true;
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const wallW = () => Math.max(3, cell * 0.14);
+const wallW = () => Math.max(1.5, cell * 0.14);
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -231,7 +234,7 @@ function layout() {
   const top = $('hud').getBoundingClientRect().bottom + 14;
   const bot = $('result').hidden ? HH - 14 - $('sb').getBoundingClientRect().height : $('result').getBoundingClientRect().top - 10;
   const aw = W - 24, ah = Math.max(80, bot - top), cols = state === 'result' ? MW : PW;
-  cell = Math.max(10, Math.floor(Math.min(aw / cols, ah / MH)));
+  cell = Math.max(state === 'result' ? 1 : 10, Math.floor(Math.min(aw / cols, ah / MH)));
   baseOx = Math.round((W - cell * cols) / 2);
   oy = Math.round(top + (ah - cell * MH) / 2);
   dirty = true;
@@ -241,43 +244,53 @@ function puff(c, x, y, r, inner, outer) {
   g.addColorStop(0, inner); g.addColorStop(1, outer);
   c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
 }
-function build() {
-  ld = Math.min(dpr, 2); mg = Math.ceil(cell * 0.8);
-  const bw = MW * cell, bh = MH * cell;
-  lw = bw + mg * 2; lh = bh + mg * 2;
-  const pw = Math.ceil(lw * ld), ph = Math.ceil(lh * ld);
+// マスごとに決まる乱数（どのページから描いても、さかいめで雲がつながるように）
+const cellR = (x, y, k) => rng(Math.imul(seed, 73856093) ^ Math.imul(x + 7, 19349663) ^ Math.imul(y + 11, 83492791) ^ Math.imul(k, 2654435761));
+// ページの横の範囲（盤のピクセル）。両はしのページだけ外側の余白をふくむ
+function pageSpan(pg) {
+  const a = pg === 0 ? -mg : pg * PW * cell, b = pg === PAGES - 1 ? MW * cell + mg : (pg + 1) * PW * cell;
+  return [a, b - a];
+}
+// 1ページぶんの絵（砂と壁・雲）。長い迷路でも重くならないよう、近くのページだけ用意する
+function buildPage(pg) {
+  const [x0, w] = pageSpan(pg), h = MH * cell + mg * 2, bw = MW * cell, bh = MH * cell, P = cell;
+  const pw = Math.ceil(w * ld), ph = Math.ceil(h * ld);
+  const prep = (cnv, pad = 0) => { const c = cnv.getContext('2d'); c.scale(ld, ld); c.translate(pad - x0, pad + mg); return c; };
+  const cx0 = Math.max(0, pg * PW - 3), cx1 = Math.min(MW, (pg + 1) * PW + 3);
   // 砂と壁
-  layer = mk(pw, ph);
-  let c = layer.getContext('2d');
-  c.scale(ld, ld); c.translate(mg, mg);
+  const layer = mk(pw, ph);
+  let c = prep(layer);
   c.fillStyle = 'rgba(0,0,0,.18)'; rr(c, 4, 6, bw, bh, cell * 0.14); c.fill();
   c.fillStyle = COL.sand; rr(c, 0, 0, bw, bh, cell * 0.14); c.fill();
-  let R = rng(12345);
-  for (let i = 0, n = Math.floor(bw * bh / 70); i < n; i++) {
+  const R = rng(12345 + pg * 7919), sx0 = Math.max(0, x0), sw = Math.min(bw, x0 + w) - sx0;
+  for (let i = 0, n = Math.floor(sw * bh / 70); i < n; i++) {
     c.globalAlpha = 0.25 + R() * 0.45; c.fillStyle = R() < 0.7 ? COL.grain : '#fbf1da';
-    c.fillRect(R() * bw, R() * bh, 1 + R() * 1.6, 1 + R() * 1.6);
+    c.fillRect(sx0 + R() * sw, R() * bh, 1 + R() * 1.6, 1 + R() * 1.6);
   }
   c.globalAlpha = 1;
   c.strokeStyle = COL.wall; c.lineCap = 'round'; c.lineWidth = wallW();
   c.beginPath();
-  for (let y = 0; y <= MH; y++) for (let x = 0; x < MW; x++) if (maze.hw[y * MW + x]) { c.moveTo(x * cell, y * cell); c.lineTo((x + 1) * cell, y * cell); }
-  for (let y = 0; y < MH; y++) for (let x = 0; x <= MW; x++) if (maze.vw[y * (MW + 1) + x]) { c.moveTo(x * cell, y * cell); c.lineTo(x * cell, (y + 1) * cell); }
+  for (let y = 0; y <= MH; y++) for (let x = cx0; x < cx1; x++) if (maze.hw[y * MW + x]) { c.moveTo(x * cell, y * cell); c.lineTo((x + 1) * cell, y * cell); }
+  for (let y = 0; y < MH; y++) for (let x = cx0; x <= cx1; x++) if (maze.vw[y * (MW + 1) + x]) { c.moveTo(x * cell, y * cell); c.lineTo(x * cell, (y + 1) * cell); }
   c.stroke();
   // 雲（スタートとゴールのまわりだけ晴れている）
-  cloudBase = mk(pw, ph);
-  c = cloudBase.getContext('2d');
-  c.scale(ld, ld); c.translate(mg, mg);
-  R = rng(seed * 7 + 3);
+  const cloudBase = mk(pw, ph);
+  c = prep(cloudBase);
   const ed = cell * 0.1;
   c.fillStyle = '#eef3f7'; rr(c, -ed, -ed, bw + ed * 2, bh + ed * 2, cell * 0.25); c.fill();
-  const edge = (x, y) => { c.beginPath(); c.arc(x, y, cell * (0.18 + R() * 0.16), 0, TAU); c.fill(); };
-  for (let x = 0; x <= bw; x += cell * 0.5) { edge(x, -ed); edge(x, bh + ed); }
-  for (let y = 0; y <= bh; y += cell * 0.5) { edge(-ed, y); edge(bw + ed, y); }
+  const edge = (x, y, r) => { c.beginPath(); c.arc(x, y, cell * (0.18 + r * 0.16), 0, TAU); c.fill(); };
+  for (let i = cx0 * 2; i <= cx1 * 2; i++) { const x = i * cell * 0.5; edge(x, -ed, cellR(i, -1, 9)()); edge(x, bh + ed, cellR(i, -2, 9)()); }
+  for (let j = 0; j <= MH * 2; j++) {
+    const y = j * cell * 0.5;
+    if (pg === 0) edge(-ed, y, cellR(-1, j, 8)());
+    if (pg === PAGES - 1) edge(bw + ed, y, cellR(-2, j, 8)());
+  }
   c.globalCompositeOperation = 'source-atop';
-  for (let i = 0, n = Math.round(MW * MH * 0.55); i < n; i++) {
-    const x = R() * bw, y = R() * bh, r = cell * (0.6 + R() * 0.9);
-    puff(c, x, y + r * 0.25, r, 'rgba(176,196,212,.35)', 'rgba(176,196,212,0)');
-    puff(c, x, y, r * 0.85, 'rgba(255,255,255,.85)', 'rgba(255,255,255,0)');
+  for (let y = 0; y < MH; y++) for (let x = cx0; x < cx1; x++) {
+    const r = cellR(x, y, 1); if (r() >= 0.55) continue;
+    const px = (x + r()) * cell, py = (y + r()) * cell, rad = cell * (0.6 + r() * 0.9);
+    puff(c, px, py + rad * 0.25, rad, 'rgba(176,196,212,.35)', 'rgba(176,196,212,0)');
+    puff(c, px, py, rad * 0.85, 'rgba(255,255,255,.85)', 'rgba(255,255,255,0)');
   }
   c.globalCompositeOperation = 'destination-out';
   for (const [hx, hy] of [[maze.sx, maze.sy], [maze.gx, maze.gy]]) {
@@ -292,15 +305,26 @@ function build() {
     c.fillStyle = g; c.beginPath(); c.arc(hx * cell, hy * cell, cell * 1.5, 0, TAU); c.fill();
   }
   c.globalCompositeOperation = 'source-over';
-  // ゆっくり流れる雲のもよう
-  cloudDrift = mk(pw, ph);
-  c = cloudDrift.getContext('2d');
-  c.scale(ld, ld); c.translate(mg, mg);
-  for (let i = 0, n = Math.round(MW * MH * 0.15); i < n; i++) {
-    const x = R() * bw, y = R() * bh, r = cell * (0.8 + R() * 1.2);
-    puff(c, x, y, r, R() < 0.5 ? 'rgba(255,255,255,.7)' : 'rgba(190,206,220,.4)', 'rgba(255,255,255,0)');
+  // ゆっくり流れる雲のもよう（ずらしても端が切れないよう、まわりに1マス余分に描く）
+  const drift = mk(Math.ceil((w + P * 2) * ld), Math.ceil((h + P * 2) * ld));
+  c = prep(drift, P);
+  for (let y = -1; y <= MH; y++) for (let x = cx0 - 1; x < cx1 + 1; x++) {
+    const r = cellR(x, y, 2); if (r() >= 0.15) continue;
+    const px = (x + r()) * cell, py = (y + r()) * cell, rad = cell * (0.8 + r() * 1.2);
+    puff(c, px, py, rad, r() < 0.5 ? 'rgba(255,255,255,.7)' : 'rgba(190,206,220,.4)', 'rgba(255,255,255,0)');
   }
-  cloudC = mk(pw, ph);
+  return { x0, w, h, pw, ph, layer, cloudBase, drift };
+}
+function getPage(pg) {
+  let p = pageCache.get(pg);
+  if (!p) { p = buildPage(pg); pageCache.set(pg, p); }
+  return p;
+}
+function prepLayers() {
+  if (!dirty) return;
+  ld = Math.min(dpr, 2); mg = Math.ceil(cell * 0.8);
+  pageCache.clear();
+  compC = mk(Math.ceil((PW * cell + mg * 2) * ld), Math.ceil((MH * cell + mg * 2) * ld));
   dirty = false;
 }
 
@@ -337,19 +361,27 @@ function drawTurtle(c, x, y, s, a, ph, tuck = 0, wob = 0) {
 }
 
 /* ---------- ゲームの状態 ---------- */
-let seed = 1, maze = null, shortest = [], thin = [], state = 'ready';
+let seed = 1, level = 1, maze = null, shortest = [], thin = [], state = 'ready', cleared = false;
+let limitMs = 60000, lastTick = 0;
 let page = 0, camFrom = 0, camT0 = -1e9, regrabT = -1e9, pass = null;
 const CAM_MS = 380;
 let tx = 0, ty = 0, ang = -Math.PI / 2, aim = -Math.PI / 2, walk = 0;
 let pid = null, dragging = false, finger = null, hintT = -1e9;
 let tStart = 0, tEnd = 0, bumps = 0, steps = 0, lcx = 0, lcy = 0;
 let lastContact = -1e9, lastPulse = -1e9, lastBump = -1e9, trail = [], trailAcc = 0;
-const bestOf = () => (store.get('tsm-best2', {}) || {})[seed];
+const bestLv = () => +store.get('tsm-bestlv', 0) || 0;
 
-function newGame(s) {
-  seed = s; store.set('tsm-seed', seed);
+// lv: レベル（ページ数＝レベル＋1）。s を省くと、毎回ちがう迷路になる
+function newGame(lv, s) {
+  level = lv;
+  let ns = s;
+  while (!ns || (!s && ns === seed)) ns = 1 + Math.floor(Math.random() * 999999);
+  seed = ns;
+  PAGES = level + 1; MW = PW * PAGES;
   maze = generate(seed);
   shortest = shortestPath(maze);
+  // 制限時間：最短ルートの長さから決める（5秒きざみ）
+  limitMs = Math.ceil((10 + (shortest.length - 1) * 1.4) / 5) * 5000;
   // うすい雲の場所：各ページに1つ（スタートとゴールからはなす）
   const R = rng(seed * 13 + 5);
   thin = [];
@@ -363,28 +395,43 @@ function newGame(s) {
   tx = maze.sx + 0.5; ty = maze.sy + 0.5;
   aim = ang = Math.atan2(maze.gy - maze.sy, maze.gx - maze.sx);
   bumps = 0; steps = 0; lcx = maze.sx; lcy = maze.sy; trail = [[tx, ty]]; trailAcc = 0;
-  lastContact = lastPulse = lastBump = -1e9;
+  lastContact = lastPulse = lastBump = -1e9; lastTick = 0;
   pid = null; dragging = false; finger = null;
   state = 'ready';
   $('result').hidden = true;
-  $('hTime').textContent = fmt(0); $('hBump').textContent = '0';
-  const b = bestOf(); $('hBest').textContent = b ? fmt(b) : '—';
-  banner('Start');
+  $('hLv').textContent = level;
+  $('hTime').textContent = fmtLeft(limitMs); $('sTime').classList.remove('low');
+  $('hBump').textContent = '0';
+  banner(`Start<small>Level ${level}</small>`);
   layout();
 }
-function finish(now) {
-  state = 'result'; tEnd = now;
+function endRound(now) {
+  state = 'result'; tEnd = now; pass = null;
   dragging = false; pid = null; finger = null;
-  const time = tEnd - tStart, all = store.get('tsm-best2', {}) || {}, prev = all[seed];
-  const rec = !prev || time < prev;
-  if (rec) { all[seed] = Math.round(time); store.set('tsm-best2', all); }
-  $('hTime').textContent = fmt(time);
-  $('hBest').textContent = fmt(rec ? time : prev);
+  $('rFacts').innerHTML = `Bumps <b>${bumps}</b>　Steps <b>${steps}</b>　Shortest <b>${shortest.length - 1}</b>`;
+}
+function finish(now) {
+  endRound(now); cleared = true;
+  const time = tEnd - tStart, rec = level > bestLv();
+  if (rec) store.set('tsm-bestlv', level);
+  $('hTime').textContent = fmtLeft(limitMs - time);
   vib([60, 40, 60, 40, 160]); fanfare();
   banner('Goal!', 1300, 'goal');
   $('rTime').textContent = fmt(time);
-  $('rRec').textContent = rec ? 'Best!' : `Best ${fmt(prev)}`;
-  $('rFacts').innerHTML = `Bumps <b>${bumps}</b>　Steps <b>${steps}</b>　Shortest <b>${shortest.length - 1}</b>`;
+  $('rRec').textContent = `Level ${level}` + (rec ? ' · Best!' : '');
+  $('rA').textContent = 'Next'; $('rB').hidden = true; $('rBtns').classList.add('one');
+  $('result').hidden = false;
+  layout();
+}
+function timeUp(now) {
+  endRound(now); cleared = false;
+  $('hTime').textContent = fmtLeft(0);
+  vib(400); tone(392, 0.25, 'triangle', 0.18); tone(262, 0.5, 'triangle', 0.18, 0, 0.22);
+  banner('Time up', 1300);
+  $('rTime').textContent = 'Time up';
+  const b = bestLv();
+  $('rRec').textContent = `Level ${level}` + (b ? ` · Best Lv ${b}` : '');
+  $('rA').textContent = 'Retry'; $('rB').hidden = level === 1; $('rBtns').classList.toggle('one', level === 1);
   $('result').hidden = false;
   layout();
 }
@@ -474,8 +521,13 @@ function update(now, dt) {
       tone(420, 0.18, 'sine', 0.12, 760); vib(15);
     }
   }
-  $('hTime').textContent = fmt(now - tStart);
-  if (cx === maze.gx && cy === maze.gy) { trail.push([tx, ty]); finish(now); }
+  const left = limitMs - (now - tStart);
+  $('hTime').textContent = fmtLeft(left);
+  if (cx === maze.gx && cy === maze.gy) { trail.push([tx, ty]); finish(now); return; }
+  if (left < 10000) $('sTime').classList.add('low');
+  const sec = Math.ceil(left / 1000);
+  if (left <= 5000 && left > 0 && sec !== lastTick) { lastTick = sec; tone(1046, 0.07, 'square', 0.05); } // のこり5秒からピッ
+  if (left <= 0) timeUp(now);
 }
 
 /* ---------- 描画 ---------- */
@@ -493,9 +545,10 @@ function drawPager() {
   const y = oy + MH * cell + 28;
   if (y > HH - 12) return;
   ctx.save();
+  const gap = Math.min(20, (W - 110) / Math.max(1, PAGES - 1)), dot = Math.min(5, gap * 0.32);
   for (let pg = 0; pg < PAGES; pg++) {
     ctx.fillStyle = pg === page ? '#ffffff' : 'rgba(255,255,255,.35)';
-    ctx.beginPath(); ctx.arc(W / 2 + (pg - (PAGES - 1) / 2) * 20, y, 5, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(W / 2 + (pg - (PAGES - 1) / 2) * gap, y, dot, 0, TAU); ctx.fill();
   }
   ctx.font = '700 18px system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,.85)';
   if (page < PAGES - 1) { ctx.textAlign = 'right'; ctx.fillText('→', baseOx + PW * cell, y); }
@@ -552,36 +605,45 @@ function drawGoal(now) {
     ctx.fillStyle = '#ffffff'; ctx.fillText('Goal', x + cell / 2, y + cell * 0.36);
   }
 }
-function drawClouds(now, alpha) {
+function drawClouds(now, alpha, vis) {
   if (alpha <= 0) return;
-  const c = cloudC.getContext('2d');
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.globalCompositeOperation = 'copy'; c.drawImage(cloudBase, 0, 0);
-  const t = reduceMotion ? 0 : now / 1000;
-  c.globalCompositeOperation = 'source-atop';
-  c.drawImage(cloudDrift, Math.sin(t * 0.13) * cell * 0.6 * ld, Math.cos(t * 0.09) * cell * 0.4 * ld);
-  c.globalCompositeOperation = 'source-over';
+  const t = reduceMotion ? 0 : now / 1000, dx = Math.sin(t * 0.13) * cell * 0.6, dy = Math.cos(t * 0.09) * cell * 0.4;
+  const c = compC.getContext('2d');
   ctx.globalAlpha = alpha;
-  ctx.drawImage(cloudC, ox - mg, oy - mg, lw, lh);
+  for (const pg of vis) {
+    const p = getPage(pg);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'copy'; c.drawImage(p.cloudBase, 0, 0);
+    c.globalCompositeOperation = 'source-atop'; c.drawImage(p.drift, (dx - cell) * ld, (dy - cell) * ld);
+    c.globalCompositeOperation = 'source-over';
+    ctx.drawImage(compC, 0, 0, p.pw, p.ph, ox + p.x0, oy - mg, p.w, p.h);
+  }
   ctx.globalAlpha = 1;
 }
 function draw(now) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawSea(now);
   if (!maze) return;
-  if (dirty) build();
+  prepLayers();
   ox = state === 'result' ? baseOx : Math.round(baseOx - camNow(now) * PW * cell);
+  // 画面に入っているページだけ描く。となりのページは先に用意し、遠いページの絵は捨てる
+  const vis = [];
+  for (let pg = 0; pg < PAGES; pg++) { const [x0, w] = pageSpan(pg); if (ox + x0 < W + 4 && ox + x0 + w > -4) vis.push(pg); }
+  if (state !== 'result') {
+    for (const pg of [page - 1, page + 1]) if (pg >= 0 && pg < PAGES) getPage(pg);
+    for (const k of [...pageCache.keys()]) if (Math.abs(k - page) > 1 && !vis.includes(k)) pageCache.delete(k);
+  }
   if (!canVib && !reduceMotion && now - lastBump < 150 && state === 'play') {
     const a = (1 - (now - lastBump) / 150) * Math.max(2, cell * 0.08);
     ctx.translate((Math.random() * 2 - 1) * a, (Math.random() * 2 - 1) * a);
   }
-  ctx.drawImage(layer, ox - mg, oy - mg, lw, lh);
+  for (const pg of vis) { const p = getPage(pg); ctx.drawImage(p.layer, ox + p.x0, oy - mg, p.w, p.h); }
   drawStart(); drawGoal(now);
   if (state === 'result') {
     drawLine(trail, 'rgba(255,122,89,.85)', Math.max(2, cell * 0.1));
     drawLine(shortest.map(([x, y]) => [x + 0.5, y + 0.5]), '#0f9c90', Math.max(2, cell * 0.08), [cell * 0.14, cell * 0.12]);
   }
-  drawClouds(now, state === 'result' ? 1 - (now - tEnd) / 900 : 1);
+  drawClouds(now, state === 'result' ? 1 - (now - tEnd) / 900 : 1, vis);
   drawSeams(state === 'result' ? 0.45 : 0.3);
   if (state !== 'result') drawPager();
   const [x, y] = P(tx, ty);
@@ -642,9 +704,9 @@ cv.addEventListener('pointerup', release);
 cv.addEventListener('pointercancel', release);
 cv.addEventListener('contextmenu', e => e.preventDefault());
 $('bSnd').onclick = () => { sound = !sound; store.set('tsm-sound', sound); renderSnd(); if (sound) thud(); };
-$('rAgain').onclick = () => newGame(seed);
-$('bRestart').onclick = () => newGame(seed);
-$('rNext').onclick = () => newGame(1 + Math.floor(Math.random() * 99999));
+$('rA').onclick = () => newGame(cleared ? level + 1 : level); // クリア → つぎのレベル（1ページふえる）／時間切れ → 同じレベルを新しい迷路で
+$('rB').onclick = () => newGame(1);
+$('bRestart').onclick = () => newGame(level);                 // 同じレベルを、新しい迷路で
 
 /* ---------- 起動 ---------- */
 let lastT = performance.now();
@@ -657,9 +719,8 @@ function boot(d) {
   renderSnd();
   resize();
   addEventListener('resize', resize);
-  const s = +(d && d.seed) || +store.get('tsm-seed', 0) || 1 + Math.floor(Math.random() * 99999);
-  newGame(s);
-  window.claude?.hot?.snapshot?.(() => ({ seed }));
+  if (d && +d.seed && +d.level) newGame(+d.level, +d.seed); else newGame(1);
+  window.claude?.hot?.snapshot?.(() => ({ seed, level }));
   requestAnimationFrame(frame);
 }
 const hot = window.claude?.hot;
