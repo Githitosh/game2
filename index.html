@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e6f86">
 <title>てさぐり迷路</title>
-<meta name="claude:search" content="雲におおわれた迷路を、指でなぞってカメの子を海のゴールまで運ぶ手さぐりゲーム。道は見えず明かりもなく、壁にぶつかるとスマホが振動するだけ。ルートは何通りもあり、ゴールまでのタイムを競う。">
+<meta name="claude:search" content="雲におおわれた2ページ続きの迷路を、指でなぞってカメの子を海のゴールまで運ぶ手さぐりゲーム。道はほとんど見えず、雲のうすいところだけうっすら見える。壁にぶつかるとスマホが振動し、ページの端の出口からとなりのページへ進む。ルートは何通りもあり、ゴールまでのタイムを競う。">
 <style>
 :root{color-scheme:light;--panel:rgba(6,50,64,.93);--line:rgba(255,255,255,.22);--ink:#fff;--mute:#cfe3e6;--coral:#ff7a59;--sea:#8ff0e4}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -74,7 +74,8 @@ const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
 const TAU = Math.PI * 2;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
-const MW = 8, MH = 11;   // 迷路の大きさ（マス）
+const PW = 8, PAGES = 2; // 1ページの横マス数とページ数
+const MW = PW * PAGES, MH = 11; // 迷路全体の大きさ（マス）
 const SPEED = 7;         // マス/秒
 const TR = 0.26;         // カメの当たり半径（マス）
 const WT = 0.07;         // 壁の半分の厚さ（マス）
@@ -148,22 +149,32 @@ function openSquare(m, a, b) {
 }
 function generate(seed) {
   const w = MW, h = MH, m = blank(w, h), R = rng(Math.imul(seed, 2654435761) ^ 0x5bd1e995);
-  // 穴掘り法でひとつながりの迷路
-  const seen = new Uint8Array(w * h), st = [[m.sx, m.sy]];
-  seen[m.sy * w + m.sx] = 1;
-  while (st.length) {
-    const [x, y] = st[st.length - 1], nb = [];
-    for (let d = 0; d < 4; d++) { const nx = x + DX[d], ny = y + DY[d]; if (inside(m, nx, ny) && !seen[ny * w + nx]) nb.push(d); }
-    if (!nb.length) { st.pop(); continue; }
-    const d = nb[Math.floor(R() * nb.length)];
-    setWall(m, x, y, d, 0);
-    seen[(y + DY[d]) * w + x + DX[d]] = 1;
-    st.push([x + DX[d], y + DY[d]]);
+  const pageOf = x => Math.floor(x / PW);
+  // ページごとに穴掘り法でひとつながりの迷路をつくる
+  const seen = new Uint8Array(w * h);
+  for (let pg = 0; pg < PAGES; pg++) {
+    const x0 = pg * PW + Math.floor(R() * PW), y0 = Math.floor(R() * h), st = [[x0, y0]];
+    seen[y0 * w + x0] = 1;
+    while (st.length) {
+      const [x, y] = st[st.length - 1], nb = [];
+      for (let d = 0; d < 4; d++) { const nx = x + DX[d], ny = y + DY[d]; if (inside(m, nx, ny) && pageOf(nx) === pg && !seen[ny * w + nx]) nb.push(d); }
+      if (!nb.length) { st.pop(); continue; }
+      const d = nb[Math.floor(R() * nb.length)];
+      setWall(m, x, y, d, 0);
+      seen[(y + DY[d]) * w + x + DX[d]] = 1;
+      st.push([x + DX[d], y + DY[d]]);
+    }
   }
-  // 壁をいくつか抜いてルートを複数に（2×2 の広場はつくらない）
+  // ページのさかいめに出入り口を2つあける（3マス以上はなす）
+  for (let pg = 1; pg < PAGES; pg++) {
+    const rows = [];
+    while (rows.length < 2) { const r = Math.floor(R() * h); if (rows.every(q => Math.abs(q - r) >= 3)) rows.push(r); }
+    rows.forEach(r => { m.vw[r * (w + 1) + pg * PW] = 0; });
+  }
+  // ページの中の壁をいくつか抜いてルートを複数に（2×2 の広場はつくらない）
   const cand = [];
   for (let y = 1; y < h; y++) for (let x = 0; x < w; x++) cand.push([0, x, y]);
-  for (let y = 0; y < h; y++) for (let x = 1; x < w; x++) cand.push([1, x, y]);
+  for (let y = 0; y < h; y++) for (let x = 1; x < w; x++) if (x % PW) cand.push([1, x, y]);
   for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
   const tryRemove = ([t, x, y]) => {
     const arr = t ? m.vw : m.hw, idx = t ? y * (w + 1) + x : y * w + x;
@@ -173,7 +184,7 @@ function generate(seed) {
     if (sq.some(([a, b]) => openSquare(m, a, b))) { arr[idx] = 1; return false; }
     return true;
   };
-  const want = Math.round(w * h * 0.08);
+  const want = Math.round(w * h * 0.07);
   let i = 0, removed = 0, extra = 0;
   while (i < cand.length && removed < want) if (tryRemove(cand[i++])) removed++;
   while (altRatio(m) < 0.5 && i < cand.length && extra < want) if (tryRemove(cand[i++])) extra++;
@@ -202,7 +213,7 @@ const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? 
 function vib(p) { if (canVib) { try { navigator.vibrate(p); } catch (e) {} } }
 
 /* ---------- 画面とレイヤー ---------- */
-let W = 0, HH = 0, dpr = 1, cell = 20, ox = 0, oy = 0, mg = 0, ld = 1, lw = 0, lh = 0;
+let W = 0, HH = 0, dpr = 1, cell = 20, ox = 0, baseOx = 0, oy = 0, mg = 0, ld = 1, lw = 0, lh = 0;
 let layer = null, cloudBase = null, cloudDrift = null, cloudC = null, dirty = true;
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const wallW = () => Math.max(3, cell * 0.14);
@@ -216,9 +227,9 @@ function resize() {
 function layout() {
   const top = $('hud').getBoundingClientRect().bottom + 14;
   const bot = $('result').hidden ? HH - 14 - $('sb').getBoundingClientRect().height : $('result').getBoundingClientRect().top - 10;
-  const aw = W - 24, ah = Math.max(80, bot - top);
-  cell = Math.max(10, Math.floor(Math.min(aw / MW, ah / MH)));
-  ox = Math.round((W - cell * MW) / 2);
+  const aw = W - 24, ah = Math.max(80, bot - top), cols = state === 'result' ? MW : PW;
+  cell = Math.max(10, Math.floor(Math.min(aw / cols, ah / MH)));
+  baseOx = Math.round((W - cell * cols) / 2);
   oy = Math.round(top + (ah - cell * MH) / 2);
   dirty = true;
 }
@@ -254,25 +265,35 @@ function build() {
   c = cloudBase.getContext('2d');
   c.scale(ld, ld); c.translate(mg, mg);
   R = rng(seed * 7 + 3);
-  const ed = cell * 0.18;
-  c.fillStyle = '#eef3f7'; rr(c, -ed, -ed, bw + ed * 2, bh + ed * 2, cell * 0.3); c.fill();
-  const edge = (x, y) => { c.beginPath(); c.arc(x, y, cell * (0.3 + R() * 0.25), 0, TAU); c.fill(); };
-  for (let x = 0; x <= bw; x += cell * 0.55) { edge(x, -ed * 0.6); edge(x, bh + ed * 0.6); }
-  for (let y = 0; y <= bh; y += cell * 0.55) { edge(-ed * 0.6, y); edge(bw + ed * 0.6, y); }
+  const ed = cell * 0.1;
+  c.fillStyle = '#eef3f7'; rr(c, -ed, -ed, bw + ed * 2, bh + ed * 2, cell * 0.25); c.fill();
+  const edge = (x, y) => { c.beginPath(); c.arc(x, y, cell * (0.18 + R() * 0.16), 0, TAU); c.fill(); };
+  for (let x = 0; x <= bw; x += cell * 0.5) { edge(x, -ed); edge(x, bh + ed); }
+  for (let y = 0; y <= bh; y += cell * 0.5) { edge(-ed, y); edge(bw + ed, y); }
   c.globalCompositeOperation = 'source-atop';
-  for (let i = 0, n = Math.round(MW * MH * 0.9); i < n; i++) {
-    const x = R() * bw, y = R() * bh, r = cell * (0.6 + R() * 1.1);
-    puff(c, x, y + r * 0.25, r, 'rgba(176,196,212,.45)', 'rgba(176,196,212,0)');
-    puff(c, x, y, r * 0.85, 'rgba(255,255,255,.9)', 'rgba(255,255,255,0)');
+  for (let i = 0, n = Math.round(MW * MH * 0.55); i < n; i++) {
+    const x = R() * bw, y = R() * bh, r = cell * (0.6 + R() * 0.9);
+    puff(c, x, y + r * 0.25, r, 'rgba(176,196,212,.35)', 'rgba(176,196,212,0)');
+    puff(c, x, y, r * 0.85, 'rgba(255,255,255,.85)', 'rgba(255,255,255,0)');
   }
   c.globalCompositeOperation = 'destination-out';
-  for (const [hx, hy] of [[maze.sx, maze.sy], [maze.gx, maze.gy]]) puff(c, (hx + 0.5) * cell, (hy + 0.5) * cell, cell * 0.95, 'rgba(0,0,0,1)', 'rgba(0,0,0,0)');
+  for (const [hx, hy] of [[maze.sx, maze.sy], [maze.gx, maze.gy]]) {
+    const g = c.createRadialGradient((hx + 0.5) * cell, (hy + 0.5) * cell, 0, (hx + 0.5) * cell, (hy + 0.5) * cell, cell * 1.2);
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.beginPath(); c.arc((hx + 0.5) * cell, (hy + 0.5) * cell, cell * 1.2, 0, TAU); c.fill();
+  }
+  // 雲のうすいところ（うっすら見える）
+  for (const [hx, hy] of thin) {
+    const g = c.createRadialGradient(hx * cell, hy * cell, 0, hx * cell, hy * cell, cell * 1.5);
+    g.addColorStop(0, 'rgba(0,0,0,.48)'); g.addColorStop(0.55, 'rgba(0,0,0,.36)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(hx * cell, hy * cell, cell * 1.5, 0, TAU); c.fill();
+  }
   c.globalCompositeOperation = 'source-over';
   // ゆっくり流れる雲のもよう
   cloudDrift = mk(pw, ph);
   c = cloudDrift.getContext('2d');
   c.scale(ld, ld); c.translate(mg, mg);
-  for (let i = 0, n = Math.round(MW * MH * 0.25); i < n; i++) {
+  for (let i = 0, n = Math.round(MW * MH * 0.15); i < n; i++) {
     const x = R() * bw, y = R() * bh, r = cell * (0.8 + R() * 1.2);
     puff(c, x, y, r, R() < 0.5 ? 'rgba(255,255,255,.7)' : 'rgba(190,206,220,.4)', 'rgba(255,255,255,0)');
   }
@@ -311,17 +332,29 @@ function drawTurtle(c, x, y, s, a, ph, headK) {
 }
 
 /* ---------- ゲームの状態 ---------- */
-let seed = 1, maze = null, shortest = [], state = 'ready';
+let seed = 1, maze = null, shortest = [], thin = [], state = 'ready';
+let page = 0, camFrom = 0, camT0 = -1e9, regrabT = -1e9;
+const CAM_MS = 380;
 let tx = 0, ty = 0, ang = -Math.PI / 2, aim = -Math.PI / 2, walk = 0;
 let pid = null, dragging = false, finger = null, hintT = -1e9, vibNoted = false;
 let tStart = 0, tEnd = 0, bumps = 0, steps = 0, lcx = 0, lcy = 0;
 let lastContact = -1e9, lastPulse = -1e9, lastBump = -1e9, trail = [], trailAcc = 0;
-const bestOf = () => (store.get('tsm-best', {}) || {})[seed];
+const bestOf = () => (store.get('tsm-best2', {}) || {})[seed];
 
 function newGame(s) {
   seed = s; store.set('tsm-seed', seed);
   maze = generate(seed);
   shortest = shortestPath(maze);
+  // うすい雲の場所：各ページに1つ（スタートとゴールからはなす）
+  const R = rng(seed * 13 + 5);
+  thin = [];
+  for (let pg = 0; pg < PAGES; pg++) {
+    let x, y, k = 0;
+    do { x = pg * PW + 1.5 + R() * (PW - 3); y = 1.5 + R() * (MH - 3); k++; }
+    while (k < 50 && (Math.hypot(x - maze.sx - 0.5, y - maze.sy - 0.5) < 3.5 || Math.hypot(x - maze.gx - 0.5, y - maze.gy - 0.5) < 3.5));
+    thin.push([x, y]);
+  }
+  page = 0; camFrom = 0; camT0 = -1e9; regrabT = -1e9;
   tx = maze.sx + 0.5; ty = maze.sy + 0.5;
   aim = ang = Math.atan2(maze.gy - maze.sy, maze.gx - maze.sx);
   bumps = 0; steps = 0; lcx = maze.sx; lcy = maze.sy; trail = [[tx, ty]]; trailAcc = 0;
@@ -331,15 +364,15 @@ function newGame(s) {
   $('result').hidden = true;
   $('hTime').textContent = fmt(0); $('hBump').textContent = '0';
   const b = bestOf(); $('hBest').textContent = b ? fmt(b) : '—';
-  banner('カメをなぞって海へ<small>雲の下は見えません。壁にぶつかるとブルッとふるえます</small>');
+  banner('カメをなぞって海へ<small>海はとなりのページにあります<br>壁にぶつかるとブルッとふるえます</small>');
   layout();
 }
 function finish(now) {
   state = 'result'; tEnd = now;
   dragging = false; pid = null; finger = null;
-  const time = tEnd - tStart, all = store.get('tsm-best', {}) || {}, prev = all[seed];
+  const time = tEnd - tStart, all = store.get('tsm-best2', {}) || {}, prev = all[seed];
   const rec = !prev || time < prev;
-  if (rec) { all[seed] = Math.round(time); store.set('tsm-best', all); }
+  if (rec) { all[seed] = Math.round(time); store.set('tsm-best2', all); }
   $('hTime').textContent = fmt(time);
   $('hBest').textContent = fmt(rec ? time : prev);
   vib([60, 40, 60, 40, 160]); fanfare();
@@ -412,12 +445,43 @@ function update(now, dt) {
   ang += da * Math.min(1, dt * 14);
   const cx = Math.floor(tx), cy = Math.floor(ty);
   if (cx !== lcx || cy !== lcy) { steps++; lcx = cx; lcy = cy; }
+  // ページのさかいめをこえたら、となりのページへ（行ったり来たりしないよう少しゆとり）
+  const edgeX = (page + 1) * PW, backX = page * PW;
+  const np = tx > edgeX + 0.35 && page < PAGES - 1 ? page + 1 : tx < backX - 0.35 && page > 0 ? page - 1 : page;
+  if (np !== page) {
+    camFrom = camNow(now); page = np; camT0 = now; regrabT = now;
+    pid = null; dragging = false; finger = null;
+    banner(`${page + 1}ページ目`, 700);
+    tone(420, 0.18, 'sine', 0.12, 760);
+  }
   $('hTime').textContent = fmt(now - tStart);
   if (cx === maze.gx && cy === maze.gy) { trail.push([tx, ty]); finish(now); }
 }
 
 /* ---------- 描画 ---------- */
 const P = (x, y) => [ox + x * cell, oy + y * cell];
+function camNow(now) {
+  const k = reduceMotion ? 1 : clamp((now - camT0) / CAM_MS, 0, 1), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+  return camFrom + (page - camFrom) * e;
+}
+function drawSeams(alpha) {
+  ctx.save(); ctx.strokeStyle = `rgba(60,100,120,${alpha})`; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+  for (let pg = 1; pg < PAGES; pg++) { const [x, y] = P(pg * PW, 0); ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x, y + MH * cell + 6); ctx.stroke(); }
+  ctx.restore();
+}
+function drawPager() {
+  const y = oy + MH * cell + 28;
+  if (y > HH - 12) return;
+  ctx.save();
+  for (let pg = 0; pg < PAGES; pg++) {
+    ctx.fillStyle = pg === page ? '#ffffff' : 'rgba(255,255,255,.35)';
+    ctx.beginPath(); ctx.arc(W / 2 + (pg - (PAGES - 1) / 2) * 20, y, 5, 0, TAU); ctx.fill();
+  }
+  ctx.font = '14px "Hiragino Maru Gothic ProN","Yu Gothic",sans-serif'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,.85)';
+  if (page < PAGES - 1) { ctx.textAlign = 'right'; ctx.fillText('となりのページへ →', baseOx + PW * cell, y); }
+  if (page > 0) { ctx.textAlign = 'left'; ctx.fillText('← もどる', baseOx, y); }
+  ctx.restore();
+}
 function drawLine(pts, color, width, dash) {
   if (pts.length < 2) return;
   ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -486,6 +550,7 @@ function draw(now) {
   drawSea(now);
   if (!maze) return;
   if (dirty) build();
+  ox = state === 'result' ? baseOx : Math.round(baseOx - camNow(now) * PW * cell);
   if (!canVib && !reduceMotion && now - lastBump < 150 && state === 'play') {
     const a = (1 - (now - lastBump) / 150) * Math.max(2, cell * 0.08);
     ctx.translate((Math.random() * 2 - 1) * a, (Math.random() * 2 - 1) * a);
@@ -497,6 +562,8 @@ function draw(now) {
     drawLine(shortest.map(([x, y]) => [x + 0.5, y + 0.5]), '#0f9c90', Math.max(2, cell * 0.08), [cell * 0.14, cell * 0.12]);
   }
   drawClouds(now, state === 'result' ? 1 - (now - tEnd) / 900 : 1);
+  drawSeams(state === 'result' ? 0.45 : 0.3);
+  if (state !== 'result') drawPager();
   const [x, y] = P(tx, ty);
   if (dragging && finger && state === 'play') {
     const [fx, fy] = P(finger.x, finger.y);
@@ -506,7 +573,7 @@ function draw(now) {
       ctx.setLineDash([]); ctx.beginPath(); ctx.arc(fx, fy, 10, 0, TAU); ctx.stroke(); ctx.restore();
     }
   }
-  if (state === 'ready') {
+  if (state === 'ready' || (state === 'play' && !dragging && now - regrabT < 2500)) {
     const k = reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
     ctx.strokeStyle = `rgba(255,122,89,${0.45 + 0.45 * k})`; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(x, y, cell * (0.44 + 0.07 * k), 0, TAU); ctx.stroke();
